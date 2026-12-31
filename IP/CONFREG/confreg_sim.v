@@ -65,7 +65,8 @@ THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 `define BTN_KEY_ADDR   16'hf024   //32'hbfaf_f024
 `define BTN_STEP_ADDR  16'hf028   //32'hbfaf_f028
 `define SW_INTER_ADDR  16'hf02c   //32'hbfaf_f02c 
-`define TIMER_ADDR     16'he000   //32'hbfaf_e000 
+`define TIMER_ADDR     16'he000   //32'hbfaf_e000
+`define TIMER_HI_ADDR  16'he004   //32'hbfaf_e004 
 
 `define IO_SIMU_ADDR      16'hffec  //32'hbfaf_ffec
 `define VIRTUAL_UART_ADDR 16'hfff0  //32'hbfaf_fff0
@@ -92,6 +93,7 @@ THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 `define BTN_STEP_ADDR  16'hf080   //32'hbfaf_f080
 `define SW_INTER_ADDR  16'hf090   //32'hbfaf_f090 
 `define TIMER_ADDR     16'he000   //32'hbfaf_e000
+`define TIMER_HI_ADDR  16'he004   //32'hbfaf_e004
 
 `define FREQ_ADDR      16'hf030   //32'hbfd0_f030
 
@@ -148,7 +150,8 @@ module confreg
     wire [31:0] btn_step_data;
     reg  [7 :0] confreg_uart_data;
     reg         confreg_uart_valid;
-    reg  [31:0] timer_r2;
+    reg  [63:0] timer_r2;
+    reg  [31:0] timer_hi_latch;
     reg  [31:0] simu_flag;
     reg  [31:0] io_simu;
     reg  [7 :0] virtual_uart_data;
@@ -194,7 +197,11 @@ module confreg
             	    `BTN_KEY_ADDR  : conf_rdata_reg <= btn_key_data ;
             	    `BTN_STEP_ADDR : conf_rdata_reg <= btn_step_data;
             	    `SW_INTER_ADDR : conf_rdata_reg <= sw_inter_data;
-            	    `TIMER_ADDR    : conf_rdata_reg <= timer_r2     ;
+            	    `TIMER_ADDR    : begin
+            	        conf_rdata_reg <= timer_r2[31:0];
+            	        timer_hi_latch <= timer_r2[63:32];
+            	    end
+            	    `TIMER_HI_ADDR : conf_rdata_reg <= timer_hi_latch;
             	    `SIMU_FLAG_ADDR: conf_rdata_reg <= simu_flag    ;
             	    `IO_SIMU_ADDR  : conf_rdata_reg <= io_simu      ;
             	    `VIRTUAL_UART_ADDR : conf_rdata_reg <= {24'd0,virtual_uart_data} ;
@@ -244,8 +251,8 @@ reg         write_timer_begin,write_timer_begin_r1, write_timer_begin_r2,write_t
 reg         write_timer_end_r1, write_timer_end_r2;
 reg  [31:0] conf_wdata_r, conf_wdata_r1,conf_wdata_r2;
 
-reg  [31:0] timer_r1;
-reg  [31:0] timer;
+reg  [63:0] timer_r1;
+reg  [63:0] timer;
 
 wire write_timer = conf_we & (conf_waddr[15:0]==`TIMER_ADDR);
 always @(posedge clk)
@@ -278,15 +285,15 @@ begin
 
     if(!resetn)
     begin
-        timer <= 32'd0;
+        timer <= 64'd0;
     end
     else if (write_timer_begin_r2 && !write_timer_begin_r3)
     begin
-        timer <= conf_wdata_r2[31:0];
+        timer <= {32'd0, conf_wdata_r2[31:0]};
     end
     else
     begin
-        timer <= timer + 1'b1;
+        timer <= timer + 64'd1;
     end
 end
 

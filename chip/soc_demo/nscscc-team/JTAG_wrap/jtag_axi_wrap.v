@@ -96,7 +96,9 @@ reg jtag_download_time;
 
 always @(posedge aclk or negedge aresetn) begin
     if(~aresetn) begin
-        jtag_download_time <= 1'b0;
+        // Hold core_rst_n low at boot until JTAG downloads the image and writes 0x4000_0000,
+        // avoiding CPU fetches from uninitialized DDR3 and stale-response crossbar deadlocks.
+        jtag_download_time <= 1'b1;
     end
     else begin
         if(m_axi_awvalid && m_axi_awready && m_axi_awaddr == 32'h8000_0000)begin

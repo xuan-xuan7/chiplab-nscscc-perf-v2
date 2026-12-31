@@ -46,8 +46,11 @@ THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 //*************************************************************************
 `define RANDOM_SEED {7'b1010101,16'h00FF}
 
-`define CR0_ADDR       16'h8000   //32'hbfaf_8000
-`define CR1_ADDR       16'h8010   //32'hbfaf_8010
+`define CR0_ADDR        16'h8000   //32'hbfaf_8000
+`define CR0_HI_ADDR     16'h8004   //32'hbfaf_8004
+`define CR0_SOC_LO_ADDR 16'h8008   //32'hbfaf_8008
+`define CR0_SOC_HI_ADDR 16'h800c   //32'hbfaf_800c
+`define CR1_ADDR        16'h8010   //32'hbfaf_8010
 `define CR2_ADDR       16'h8020   //32'hbfaf_8020
 `define CR3_ADDR       16'h8030   //32'hbfaf_8030
 `define CR4_ADDR       16'h8040   //32'hbfaf_8040
@@ -64,6 +67,7 @@ THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 `define BTN_STEP_ADDR  16'hf080   //32'hbfaf_f080
 `define SW_INTER_ADDR  16'hf090   //32'hbfaf_f090
 `define TIMER_ADDR     16'he000   //32'hbfaf_e000
+`define TIMER_HI_ADDR  16'he004   //32'hbfaf_e004
 
 `define IO_SIMU_ADDR      16'hff00  //32'hbfaf_ff00
 `define VIRTUAL_UART_ADDR 16'hff10  //32'hbfaf_ff10
@@ -136,6 +140,9 @@ module confreg
     input  wire [1 :0] btn_step      
 );
     reg  [31:0] cr0;
+    reg  [31:0] cr0_hi;
+    reg  [31:0] cr0_soc_lo;
+    reg  [31:0] cr0_soc_hi;
     reg  [31:0] cr1;
     reg  [31:0] cr2;
     reg  [31:0] cr3;
@@ -151,7 +158,8 @@ module confreg
     wire [31:0] sw_inter_data; //switch interleave
     wire [31:0] btn_key_data;
     wire [31:0] btn_step_data;
-    reg  [31:0] timer_r2;
+    reg  [63:0] timer_r2;
+    reg  [31:0] timer_hi_latch;
     reg  [31:0] simu_flag;
     reg  [31:0] io_simu;
     reg  [7 :0] virtual_uart_data;
@@ -163,6 +171,7 @@ module confreg
     reg s_wready;
 
     wire ar_enter = arvalid & arready;
+    wire r_beat   = rvalid  & rready;
     wire r_retire = rvalid  & rready & rlast;
     wire aw_enter = awvalid & awready;
     wire w_enter  = wvalid  & wready & wlast;
@@ -193,14 +202,17 @@ module confreg
             buf_len     <= 8'b0;
             buf_size    <= 3'b0;
         end
-        else
-        if(ar_enter | aw_enter)
+        else if(ar_enter | aw_enter)
         begin
             R_or_W      <= ar_enter;
             buf_id      <= ar_enter ? arid   : awid   ;
             buf_addr    <= ar_enter ? araddr : awaddr ;
             buf_len     <= ar_enter ? arlen  : awlen  ;
             buf_size    <= ar_enter ? arsize : awsize ;
+        end
+        else if(r_beat & ~conf_rlast_reg)
+        begin
+            buf_len     <= buf_len - 8'd1;
         end
     end
     
@@ -228,13 +240,16 @@ module confreg
             conf_rvalid_reg <= 1'd0;
             conf_rlast_reg  <= 1'd0;
         end
-        else if(busy & R_or_W & !r_retire)
+        else if(busy & R_or_W & !conf_rvalid_reg)
         begin
             conf_rvalid_reg <= 1'd1;
-            conf_rlast_reg  <= 1'd1;
+            conf_rlast_reg  <= (buf_len == 8'd0);
             case (buf_addr[15:0])
-                `CR0_ADDR      : conf_rdata_reg <= cr0          ;
-                `CR1_ADDR      : conf_rdata_reg <= cr1          ;
+                `CR0_ADDR       : conf_rdata_reg <= cr0          ;
+                `CR0_HI_ADDR    : conf_rdata_reg <= cr0_hi       ;
+                `CR0_SOC_LO_ADDR: conf_rdata_reg <= cr0_soc_lo   ;
+                `CR0_SOC_HI_ADDR: conf_rdata_reg <= cr0_soc_hi   ;
+                `CR1_ADDR       : conf_rdata_reg <= cr1          ;
                 `CR2_ADDR      : conf_rdata_reg <= cr2          ;
                 `CR3_ADDR      : conf_rdata_reg <= cr3          ;
                 `CR4_ADDR      : conf_rdata_reg <= cr4          ;
@@ -249,7 +264,11 @@ module confreg
                 `BTN_KEY_ADDR  : conf_rdata_reg <= btn_key_data ;
                 `BTN_STEP_ADDR : conf_rdata_reg <= btn_step_data;
                 `SW_INTER_ADDR : conf_rdata_reg <= sw_inter_data;
-                `TIMER_ADDR    : conf_rdata_reg <= timer_r2     ;
+                `TIMER_ADDR    : begin
+                    conf_rdata_reg <= timer_r2[31:0];
+                    timer_hi_latch <= timer_r2[63:32];
+                end
+                `TIMER_HI_ADDR : conf_rdata_reg <= timer_hi_latch;
                 `SIMU_FLAG_ADDR: conf_rdata_reg <= simu_flag    ;
                 `IO_SIMU_ADDR  : conf_rdata_reg <= io_simu      ;
                 `VIRTUAL_UART_ADDR : conf_rdata_reg <= {24'd0,virtual_uart_data} ;
@@ -258,9 +277,15 @@ module confreg
                 default        : conf_rdata_reg <= 32'd0;
             endcase
         end
+        else if(r_beat & ~conf_rlast_reg)
+        begin
+            conf_rvalid_reg <= 1'd1;
+            conf_rlast_reg  <= (buf_len == 8'd1);
+        end
         else if(r_retire)
         begin
             conf_rvalid_reg <= 1'b0;
+            conf_rlast_reg  <= 1'b0;
         end
     end
 
@@ -288,8 +313,11 @@ module confreg
 //---------------------------{axi interface}end--------------------------//
 
 //-------------------------{confreg register}begin-----------------------//
-wire write_cr0 = conf_we & (conf_addr[15:0]==`CR0_ADDR);
-wire write_cr1 = conf_we & (conf_addr[15:0]==`CR1_ADDR);
+wire write_cr0        = conf_we & (conf_addr[15:0]==`CR0_ADDR);
+wire write_cr0_hi     = conf_we & (conf_addr[15:0]==`CR0_HI_ADDR);
+wire write_cr0_soc_lo = conf_we & (conf_addr[15:0]==`CR0_SOC_LO_ADDR);
+wire write_cr0_soc_hi = conf_we & (conf_addr[15:0]==`CR0_SOC_HI_ADDR);
+wire write_cr1        = conf_we & (conf_addr[15:0]==`CR1_ADDR);
 wire write_cr2 = conf_we & (conf_addr[15:0]==`CR2_ADDR);
 wire write_cr3 = conf_we & (conf_addr[15:0]==`CR3_ADDR);
 wire write_cr4 = conf_we & (conf_addr[15:0]==`CR4_ADDR);
@@ -300,6 +328,12 @@ always @(posedge aclk)
 begin
     cr0 <= !aresetn    ? 32'd0      :
            write_cr0 ? conf_wdata : cr0;
+    cr0_hi <= !aresetn       ? 32'd0      :
+              write_cr0_hi   ? conf_wdata : cr0_hi;
+    cr0_soc_lo <= !aresetn         ? 32'd0      :
+                  write_cr0_soc_lo ? conf_wdata : cr0_soc_lo;
+    cr0_soc_hi <= !aresetn         ? 32'd0      :
+                  write_cr0_soc_hi ? conf_wdata : cr0_soc_hi;
     cr1 <= !aresetn    ? 32'd0      :
            write_cr1 ? conf_wdata : cr1;
     cr2 <= !aresetn    ? 32'd0      :
@@ -322,8 +356,8 @@ reg         write_timer_begin,write_timer_begin_r1, write_timer_begin_r2,write_t
 reg         write_timer_end_r1, write_timer_end_r2;
 reg  [31:0] conf_wdata_r, conf_wdata_r1,conf_wdata_r2;
 
-reg  [31:0] timer_r1;
-reg  [31:0] timer;
+reg  [63:0] timer_r1;
+reg  [63:0] timer;
 
 wire write_timer = conf_we & (conf_addr[15:0]==`TIMER_ADDR);
 always @(posedge aclk)
@@ -356,15 +390,15 @@ begin
 
     if(!aresetn)
     begin
-        timer <= 32'd0;
+        timer <= 64'd0;
     end
     else if (write_timer_begin_r2 && !write_timer_begin_r3)
     begin
-        timer <= conf_wdata_r2[31:0];
+        timer <= {32'd0, conf_wdata_r2[31:0]};
     end
     else
     begin
-        timer <= timer + 1'b1;
+        timer <= timer + 64'd1;
     end
 end
 

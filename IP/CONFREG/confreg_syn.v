@@ -40,6 +40,7 @@ THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 `define BTN_STEP_ADDR  16'hf028   //32'h1fd0_f028
 `define FREQ_ADDR      16'hf030   //32'h1fd0_f030
 `define TIMER_ADDR     16'he000   //32'h1fd0_e000 
+`define TIMER_HI_ADDR  16'he004   //32'h1fd0_e004
 module confreg(
     aclk,
     aresetn,
@@ -175,7 +176,8 @@ reg  [31:0] num_data;
 wire [31:0] switch_data;
 wire [31:0] btn_key_data;
 wire [31:0] btn_step_data;
-reg  [31:0] timer;
+reg  [63:0] timer;
+reg  [31:0] timer_hi_latch;
 
 reg [31:0] cr00,cr01,cr02,cr03,cr04,cr05,cr06,cr07;
 reg busy,write,R_or_W;
@@ -281,7 +283,8 @@ wire [31:0] rdata_d = buf_addr[15:2] == 14'd0 ? cr00 :
                       buf_addr[15:0] == `SWITCH_ADDR    ? switch_data    :
                       buf_addr[15:0] == `BTN_KEY_ADDR   ? btn_key_data   :
                       buf_addr[15:0] == `BTN_STEP_ADDR  ? btn_step_data  :
-                      buf_addr[15:0] == `TIMER_ADDR     ? timer          : 
+                      buf_addr[15:0] == `TIMER_ADDR     ? timer[31:0]    :
+                      buf_addr[15:0] == `TIMER_HI_ADDR  ? timer_hi_latch :
                       buf_addr[15:0] == `FREQ_ADDR      ? `FREQ          : 32'd0;
 
 always@(posedge aclk)
@@ -331,19 +334,28 @@ begin
 end     
 //-------------------------------{timer}begin----------------------------//
 wire write_timer = w_enter & (buf_addr[15:0]==`TIMER_ADDR);
+wire read_timer_lo = busy & !write & !r_retire & (buf_addr[15:0]==`TIMER_ADDR);
 always @(posedge aclk)
 begin
     if(!aresetn)
     begin
-        timer <= 32'd0;
-    end
-    else if (write_timer)
-    begin
-        timer <= s_wdata[31:0];
+        timer <= 64'd0;
+        timer_hi_latch <= 32'd0;
     end
     else
     begin
-        timer <= timer + 1'b1;
+        if (write_timer)
+        begin
+            timer <= {32'd0, s_wdata[31:0]};
+        end
+        else
+        begin
+            timer <= timer + 64'd1;
+        end
+        if (read_timer_lo)
+        begin
+            timer_hi_latch <= timer[63:32];
+        end
     end
 end
 //--------------------------------{timer}end-----------------------------//
