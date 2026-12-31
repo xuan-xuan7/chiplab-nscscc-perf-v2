@@ -1,0 +1,20 @@
+CROSS_COMPILE ?= loongarch32r-linux-gnusf-
+MODE ?= fpga
+SCALE ?= FULL
+
+CFLAGS = $(EXTRA_CFLAGS) -static -nostdlib -O2 -fno-pic -fno-builtin -G0 -mabi=ilp32s -march=loongarch32r
+CFLAGS += -DSCALE_$(SCALE) -DSQLITE_OS_OTHER=1 -DSQLITE_THREADSAFE=0 -DSQLITE_ENABLE_MEMSYS5 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_FLOATING_POINT -DSQLITE_OMIT_WAL -DSQLITE_OMIT_AUTOINIT -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_SHARED_CACHE -DSQLITE_OMIT_UTF16 -DSQLITE_OMIT_DECLTYPE -DSQLITE_OMIT_COMPLETE -DSQLITE_TEMP_STORE=3 -DSQLITE_MAX_MMAP_SIZE=0
+INCLUDES = -I. -I../../../../include -I../../../../include/long_inc
+
+OBJS = sqlite3.o sqlite_main.o
+
+all: sqlite.a
+
+sqlite.a: $(OBJS)
+	$(CROSS_COMPILE)ar -cr $@ $^
+
+%.o: %.c
+	$(CROSS_COMPILE)gcc $(CFLAGS) $(INCLUDES) -c $< -o $@
+
+clean:
+	rm -f *.o *.a

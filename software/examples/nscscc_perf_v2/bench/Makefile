@@ -1,0 +1,21 @@
+clean:
+	$(MAKE) -C base/short/nsichneu clean
+	$(MAKE) -C base/short/slre clean
+	$(MAKE) -C base/short/huffbench clean
+	$(MAKE) -C base/short/json_parser clean
+	$(MAKE) -C base/short/coremark clean
+	$(MAKE) -C base/short/bigint clean
+	$(MAKE) -C base/short/chacha20 clean
+	$(MAKE) -C base/short/stream clean
+	$(MAKE) -C base/short/rbtree clean
+	$(MAKE) -C base/short/lz clean
+	$(MAKE) -C ext/short/gemm clean
+	$(MAKE) -C ext/short/ntt clean
+	$(MAKE) -C ext/short/stencil clean
+	$(MAKE) -C ext/short/cholesky clean
+	$(MAKE) -C base/long/sqlite clean
+	$(MAKE) -C base/long/tcc clean
+	$(MAKE) -C base/long/bzip2 clean
+	$(MAKE) -C base/long/picosat clean
+	$(MAKE) -C ext/long/libtommath clean
+	$(MAKE) -C ext/long/kissfft clean
